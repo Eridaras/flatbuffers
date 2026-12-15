@@ -1,0 +1,52 @@
+name: Native Linux x86-64 flatc comparison
+on:
+  push:
+    branches: [bench-flatc-linux]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.repository == 'Eridaras/flatbuffers'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cc: g++-13, label: gcc13}
+          - {cc: clang++-18, label: clang18}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: google/flatbuffers
+          ref: c38782a85f0460c22fb231f7673d916efc76e567
+          path: upstream
+          persist-credentials: false
+      - name: Check host and prepare pinned source
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$RUNNER_ARCH" = X64
+          lscpu
+          test "$(git -C upstream rev-parse HEAD)" = c38782a85f0460c22fb231f7673d916efc76e567
+          git -C upstream archive HEAD > src.tar
+          if ! command -v "${{ matrix.cc }}" || ! test -x /usr/bin/time; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends g++-13 clang-18 time
+          fi
+      - name: Build twice per variant in reversed order
+        env:
+          JOBS: '3'
+        run: bash build.sh "${{ matrix.cc }}" 2
+      - name: Measure flatc and verify output
+        run: |
+          python3 bench.py "${{ matrix.cc }}"
+          cat "results/${{ matrix.cc }}-summary.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: flatc-${{ matrix.label }}
+          path: results/
+          if-no-files-found: warn

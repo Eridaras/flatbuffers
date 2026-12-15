@@ -1,0 +1,92 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 802447a424d4fbc44276164a3dcfa5d7bf28bb2d..f7a39866f492f0b9cea6640a3b35702aeda2e95d 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -118,7 +118,7 @@ jobs:
+       with:
+         persist-credentials: false
+     - name: cmake
+-      run: CXX=${{ matrix.cxx }} cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFLATBUFFERS_STRICT_MODE=ON -DFLATBUFFERS_STATIC_FLATC=ON .
++      run: CXX=${{ matrix.cxx }} cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFLATBUFFERS_STRICT_MODE=ON -DFLATBUFFERS_STATIC_FLATC=ON -DFLATBUFFERS_HARDEN_LINUX_FLATC=ON .
+     - name: build
+       run: make -j
+     - name: test
+@@ -127,6 +127,22 @@ jobs:
+       run: |
+         chmod +x flatc
+         ./flatc --version
++    - name: Check Linux flatc hardening
++      shell: bash
++      run: |
++        set -euo pipefail
++        export LC_ALL=C
++        elf=$(readelf -Whld flatc)
++        if ! grep -Eq 'Type:[[:space:]]+DYN' <<< "$elf" ||
++           ! grep -Eq 'FLAGS_1.*\bPIE\b' <<< "$elf" ||
++           grep -Eq 'INTERP|NEEDED' <<< "$elf"; then
++          echo "::error::Expected a static PIE flatc executable"
++          exit 1
++        fi
++        if ! grep -Eq '(^|[[:space:]])-D_GLIBCXX_ASSERTIONS(=1)?([[:space:]]|$)' CMakeFiles/flatc.dir/flags.make; then
++          echo "::error::Missing libstdc++ assertions in the flatc build"
++          exit 1
++        fi
+     - name: upload build artifacts
+       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+       with:
+@@ -135,7 +151,12 @@ jobs:
+     # Below if only for release.
+     - name: Zip file
+       if: startsWith(github.ref, 'refs/tags/')
+-      run: zip Linux.flatc.binary.${{ matrix.cxx }}.zip flatc
++      shell: bash
++      run: |
++        set -euo pipefail
++        archive="Linux.flatc.binary.${{ matrix.cxx }}.zip"
++        zip "$archive" flatc
++        unzip -p "$archive" flatc | cmp - flatc
+     - name: Release zip file
+       uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+       if: startsWith(github.ref, 'refs/tags/')
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index eb5bed523b6ad521c612d1f9c8028690c635a799..a9b55973e7bad7c5bfca0479a9ec88f1134a814b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -21,6 +21,8 @@ option(FLATBUFFERS_BUILD_FLATC "Enable the build of the flatbuffers compiler"
+        ON)
+ option(FLATBUFFERS_STATIC_FLATC "Build flatbuffers compiler with -static flag"
+        OFF)
++option(FLATBUFFERS_HARDEN_LINUX_FLATC
++       "Use static PIE and libstdc++ assertions for the Linux flatc binary" OFF)
+ option(FLATBUFFERS_BUILD_FLATHASH "Enable the build of flathash" OFF)
+ option(FLATBUFFERS_BUILD_BENCHMARKS "Enable the build of flatbenchmark."
+        OFF)
+@@ -472,7 +474,14 @@ if(FLATBUFFERS_BUILD_FLATC)
+   if(NOT FLATBUFFERS_FLATC_EXECUTABLE)
+     set(FLATBUFFERS_FLATC_EXECUTABLE $<TARGET_FILE:flatc>)
+   endif()
+-  if(FLATBUFFERS_STATIC_FLATC AND NOT MSVC)
++  if(FLATBUFFERS_HARDEN_LINUX_FLATC)
++    if(NOT FLATBUFFERS_STATIC_FLATC OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
++      message(FATAL_ERROR "Hardened flatc requires a static Linux build")
++    endif()
++    target_compile_definitions(flatc PRIVATE _GLIBCXX_ASSERTIONS)
++    target_compile_options(flatc PRIVATE -fPIE)
++    target_link_libraries(flatc PRIVATE -static-pie)
++  elseif(FLATBUFFERS_STATIC_FLATC AND NOT MSVC)
+     target_link_libraries(flatc PRIVATE -static)
+   endif()
+ endif()
+diff --git a/src/idl_gen_dart.cpp b/src/idl_gen_dart.cpp
+index c2646e93e3b0bd2d860107f5595bff0ece371f98..57dbe340ff45e69cab1d9c04d84422929ba1d9c0 100644
+--- a/src/idl_gen_dart.cpp
++++ b/src/idl_gen_dart.cpp
+@@ -183,7 +183,7 @@ class DartGenerator : public BaseGenerator {
+     ret.assign(ns);
+     size_t pos = ret.find('.');
+     while (pos != std::string::npos) {
+-      ret.replace(pos, 1, "_");
++      ret[pos] = '_';
+       pos = ret.find('.', pos + 1);
+     }
+ 
