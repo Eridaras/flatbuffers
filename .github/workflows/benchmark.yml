@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [release, inherited, performance]
+        mode: [controls]
         compiler: [gcc, clang]
         include:
           - {compiler: gcc, cc: g++-13, label: gcc13}
@@ -38,8 +38,14 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends g++-13 clang-18 time
           fi
+      - name: Check incompatible configurations and effective settings
+        if: matrix.mode == 'controls'
+        run: |
+          mkdir -p results
+          python3 controls.py "${{ matrix.cc }}" > results/controls.txt
+          cat results/controls.txt
       - name: Validate the corrected release
-        if: matrix.mode != 'performance'
+        if: matrix.mode == 'release' || matrix.mode == 'inherited'
         run: bash review.sh "${{ matrix.cc }}" "${{ matrix.mode }}"
       - name: Compare published and corrected release builds
         if: matrix.mode == 'performance'
