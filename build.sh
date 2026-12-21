@@ -19,7 +19,7 @@ for ((r=1;r<=rounds;r++)); do
    extra=()
    if [[ "$variant" == patched ]]; then
      patch -p1 < "$root/flatbuffers-linux.patch"
-     extra=(-DFLATBUFFERS_HARDEN_LINUX_FLATC=ON)
+     extra=(-DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFLATBUFFERS_HARDEN_LINUX_FLATC=ON)
    fi
    CXX="$cc" cmake -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DFLATBUFFERS_STRICT_MODE=ON -DFLATBUFFERS_STATIC_FLATC=ON "${extra[@]}" . >config.log
    echo "$cc round $r $variant"
@@ -28,7 +28,7 @@ for ((r=1;r<=rounds;r++)); do
    readelf -Whld flatc > "$root/results/$cc-$variant.elf.txt"
    if [[ "$variant" == patched ]]; then
      grep -q 'FLAGS_1.*PIE' "$root/results/$cc-$variant.elf.txt"
-     grep -q -- '-D_GLIBCXX_ASSERTIONS' CMakeFiles/flatc.dir/flags.make
+     bash "$root/check.sh"
    else
      grep -Eq 'Type:[[:space:]]+EXEC' "$root/results/$cc-$variant.elf.txt"
    fi

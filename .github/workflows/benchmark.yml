@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: google/flatbuffers
-          ref: c38782a85f0460c22fb231f7673d916efc76e567
+          ref: 0eece1ac88cc05b524632552654a9c007227f90b
           path: upstream
           persist-credentials: false
       - name: Check host and prepare pinned source
@@ -30,7 +30,7 @@ jobs:
           test "$(uname -m)" = x86_64
           test "$RUNNER_ARCH" = X64
           lscpu
-          test "$(git -C upstream rev-parse HEAD)" = c38782a85f0460c22fb231f7673d916efc76e567
+          test "$(git -C upstream rev-parse HEAD)" = 0eece1ac88cc05b524632552654a9c007227f90b
           git -C upstream archive HEAD > src.tar
           if ! command -v "${{ matrix.cc }}" || ! test -x /usr/bin/time; then
             sudo apt-get update -qq
@@ -44,6 +44,8 @@ jobs:
         run: |
           python3 bench.py "${{ matrix.cc }}"
           cat "results/${{ matrix.cc }}-summary.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare packaged outputs and run the test suite
+        run: bash verify.sh "${{ matrix.cc }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
