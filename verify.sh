@@ -2,7 +2,7 @@
 set -euo pipefail
 cc="$1"
 root=$PWD
-for variant in base patched; do
+for variant in base v3 patched; do
   dir=$(mktemp -d)
   cp "bins/$cc-$variant" "$dir/flatc"
   (cd "$dir" && zip -q package.zip flatc && unzip -p package.zip flatc > extracted && cmp flatc extracted && chmod +x extracted)
@@ -11,6 +11,7 @@ for variant in base patched; do
   bash dart.sh "$dir/extracted" >> "results/$cc-$variant.sha"
   test "$(wc -l < "results/$cc-$variant.sha")" -eq 95
 done
+cmp "results/$cc-v3.sha" "results/$cc-patched.sha"
 cmp "results/$cc-base.sha" "results/$cc-patched.sha"
 dir=$(mktemp -d)
 tar xf src.tar -C "$dir"

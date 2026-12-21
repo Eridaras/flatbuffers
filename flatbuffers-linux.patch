@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
-index 802447a..460e21d 100644
+index 802447a..5e5eb00 100644
 --- a/.github/workflows/build.yml
 +++ b/.github/workflows/build.yml
 @@ -118,7 +118,7 @@ jobs:
@@ -11,7 +11,7 @@ index 802447a..460e21d 100644
      - name: build
        run: make -j
      - name: test
-@@ -127,6 +127,27 @@ jobs:
+@@ -127,6 +127,28 @@ jobs:
        run: |
          chmod +x flatc
          ./flatc --version
@@ -32,14 +32,15 @@ index 802447a..460e21d 100644
 +        with open("compile_commands.json") as db:
 +            commands = [shlex.split(entry["command"]) for entry in json.load(db)]
 +        flatc = [args for args in commands if any("CMakeFiles/flatc.dir/" in arg for arg in args)]
-+        if not flatc or not all("-D_GLIBCXX_ASSERTIONS" in args for args in flatc):
-+            raise SystemExit("Missing libstdc++ assertions in flatc")
-+        print(f"Verified assertions in {len(flatc)} flatc compile commands")
++        required = {"-D_GLIBCXX_ASSERTIONS", "-D_FORTIFY_SOURCE=3", "-fstack-protector-strong"}
++        if not flatc or not all(required.issubset(args) for args in flatc):
++            raise SystemExit("Missing Linux hardening options for flatc")
++        print(f"Verified hardening options in {len(flatc)} flatc compile commands")
 +        PYTHON
      - name: upload build artifacts
        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
        with:
-@@ -135,7 +156,12 @@ jobs:
+@@ -135,7 +157,12 @@ jobs:
      # Below if only for release.
      - name: Zip file
        if: startsWith(github.ref, 'refs/tags/')
@@ -54,7 +55,7 @@ index 802447a..460e21d 100644
        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
        if: startsWith(github.ref, 'refs/tags/')
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d072d02..e4c13fe 100644
+index d072d02..7a00c25 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -21,6 +21,8 @@ option(FLATBUFFERS_BUILD_FLATC "Enable the build of the flatbuffers compiler"
@@ -62,7 +63,7 @@ index d072d02..e4c13fe 100644
  option(FLATBUFFERS_STATIC_FLATC "Build flatbuffers compiler with -static flag"
         OFF)
 +option(FLATBUFFERS_HARDEN_LINUX_FLATC
-+       "Use static PIE and libstdc++ assertions for the Linux flatc binary" OFF)
++       "Harden the static Linux flatc release with PIE, stack protection, Fortify and libstdc++ assertions" OFF)
  option(FLATBUFFERS_BUILD_FLATHASH "Enable the build of flathash" OFF)
  option(FLATBUFFERS_BUILD_BENCHMARKS "Enable the build of flatbenchmark."
         OFF)
@@ -75,8 +76,8 @@ index d072d02..e4c13fe 100644
 +    if(NOT FLATBUFFERS_STATIC_FLATC OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 +      message(FATAL_ERROR "Hardened flatc requires a static Linux build")
 +    endif()
-+    target_compile_definitions(flatc PRIVATE _GLIBCXX_ASSERTIONS)
-+    target_compile_options(flatc PRIVATE -fPIE)
++    target_compile_definitions(flatc PRIVATE _GLIBCXX_ASSERTIONS _FORTIFY_SOURCE=3)
++    target_compile_options(flatc PRIVATE -fPIE -fstack-protector-strong)
 +    target_link_libraries(flatc PRIVATE -static-pie)
 +  elseif(FLATBUFFERS_STATIC_FLATC AND NOT MSVC)
      target_link_libraries(flatc PRIVATE -static)

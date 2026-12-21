@@ -12,7 +12,8 @@ import json, shlex
 with open("compile_commands.json") as db:
     commands = [shlex.split(entry["command"]) for entry in json.load(db)]
 flatc = [args for args in commands if any("CMakeFiles/flatc.dir/" in arg for arg in args)]
-if not flatc or not all("-D_GLIBCXX_ASSERTIONS" in args for args in flatc):
-    raise SystemExit("Missing libstdc++ assertions in flatc")
-print(f"Verified assertions in {len(flatc)} flatc compile commands")
+required = {"-D_GLIBCXX_ASSERTIONS", "-D_FORTIFY_SOURCE=3", "-fstack-protector-strong"}
+if not flatc or not all(required.issubset(args) for args in flatc):
+    raise SystemExit("Missing Linux hardening options for flatc")
+print(f"Verified hardening options in {len(flatc)} flatc compile commands")
 PYTHON

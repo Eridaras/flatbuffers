@@ -1,0 +1,97 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 802447a..460e21d 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -118,7 +118,7 @@ jobs:
+       with:
+         persist-credentials: false
+     - name: cmake
+-      run: CXX=${{ matrix.cxx }} cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFLATBUFFERS_STRICT_MODE=ON -DFLATBUFFERS_STATIC_FLATC=ON .
++      run: CXX=${{ matrix.cxx }} cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFLATBUFFERS_STRICT_MODE=ON -DFLATBUFFERS_STATIC_FLATC=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFLATBUFFERS_HARDEN_LINUX_FLATC=ON .
+     - name: build
+       run: make -j
+     - name: test
+@@ -127,6 +127,27 @@ jobs:
+       run: |
+         chmod +x flatc
+         ./flatc --version
++    - name: Check Linux flatc hardening
++      shell: bash
++      run: |
++        set -euo pipefail
++        export LC_ALL=C
++        elf=$(readelf -Whld flatc)
++        if ! grep -Eq 'Type:[[:space:]]+DYN' <<< "$elf" ||
++           ! grep -Eq 'FLAGS_1.*\bPIE\b' <<< "$elf" ||
++           grep -Eq 'INTERP|NEEDED' <<< "$elf"; then
++          echo "::error::Expected a static PIE flatc executable"
++          exit 1
++        fi
++        python3 - <<'PYTHON'
++        import json, shlex
++        with open("compile_commands.json") as db:
++            commands = [shlex.split(entry["command"]) for entry in json.load(db)]
++        flatc = [args for args in commands if any("CMakeFiles/flatc.dir/" in arg for arg in args)]
++        if not flatc or not all("-D_GLIBCXX_ASSERTIONS" in args for args in flatc):
++            raise SystemExit("Missing libstdc++ assertions in flatc")
++        print(f"Verified assertions in {len(flatc)} flatc compile commands")
++        PYTHON
+     - name: upload build artifacts
+       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+       with:
+@@ -135,7 +156,12 @@ jobs:
+     # Below if only for release.
+     - name: Zip file
+       if: startsWith(github.ref, 'refs/tags/')
+-      run: zip Linux.flatc.binary.${{ matrix.cxx }}.zip flatc
++      shell: bash
++      run: |
++        set -euo pipefail
++        archive="Linux.flatc.binary.${{ matrix.cxx }}.zip"
++        zip "$archive" flatc
++        unzip -p "$archive" flatc | cmp - flatc
+     - name: Release zip file
+       uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+       if: startsWith(github.ref, 'refs/tags/')
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d072d02..e4c13fe 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -21,6 +21,8 @@ option(FLATBUFFERS_BUILD_FLATC "Enable the build of the flatbuffers compiler"
+        ON)
+ option(FLATBUFFERS_STATIC_FLATC "Build flatbuffers compiler with -static flag"
+        OFF)
++option(FLATBUFFERS_HARDEN_LINUX_FLATC
++       "Use static PIE and libstdc++ assertions for the Linux flatc binary" OFF)
+ option(FLATBUFFERS_BUILD_FLATHASH "Enable the build of flathash" OFF)
+ option(FLATBUFFERS_BUILD_BENCHMARKS "Enable the build of flatbenchmark."
+        OFF)
+@@ -472,7 +474,14 @@ if(FLATBUFFERS_BUILD_FLATC)
+   if(NOT FLATBUFFERS_FLATC_EXECUTABLE)
+     set(FLATBUFFERS_FLATC_EXECUTABLE $<TARGET_FILE:flatc>)
+   endif()
+-  if(FLATBUFFERS_STATIC_FLATC AND NOT MSVC)
++  if(FLATBUFFERS_HARDEN_LINUX_FLATC)
++    if(NOT FLATBUFFERS_STATIC_FLATC OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
++      message(FATAL_ERROR "Hardened flatc requires a static Linux build")
++    endif()
++    target_compile_definitions(flatc PRIVATE _GLIBCXX_ASSERTIONS)
++    target_compile_options(flatc PRIVATE -fPIE)
++    target_link_libraries(flatc PRIVATE -static-pie)
++  elseif(FLATBUFFERS_STATIC_FLATC AND NOT MSVC)
+     target_link_libraries(flatc PRIVATE -static)
+   endif()
+ endif()
+diff --git a/src/idl_gen_dart.cpp b/src/idl_gen_dart.cpp
+index c2646e9..57dbe34 100644
+--- a/src/idl_gen_dart.cpp
++++ b/src/idl_gen_dart.cpp
+@@ -183,7 +183,7 @@ class DartGenerator : public BaseGenerator {
+     ret.assign(ns);
+     size_t pos = ret.find('.');
+     while (pos != std::string::npos) {
+-      ret.replace(pos, 1, "_");
++      ret[pos] = '_';
+       pos = ret.find('.', pos + 1);
+     }
+ 

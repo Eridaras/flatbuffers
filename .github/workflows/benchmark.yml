@@ -42,8 +42,14 @@ jobs:
         run: bash build.sh "${{ matrix.cc }}" 2
       - name: Measure flatc and verify output
         run: |
+          mkdir -p incremental/bins incremental/results
+          cp "bins/${{ matrix.cc }}-v3" "incremental/bins/${{ matrix.cc }}-base"
+          cp "bins/${{ matrix.cc }}-patched" incremental/bins/
+          sed '/,base,/d;s/,v3,/,base,/' "results/${{ matrix.cc }}-build.csv" > "incremental/results/${{ matrix.cc }}-build.csv"
           python3 bench.py "${{ matrix.cc }}"
           cat "results/${{ matrix.cc }}-summary.txt" >> "$GITHUB_STEP_SUMMARY"
+          (cd incremental && python3 ../bench.py "${{ matrix.cc }}")
+          cp -r incremental/results results/incremental
       - name: Compare packaged outputs and run the test suite
         run: bash verify.sh "${{ matrix.cc }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
