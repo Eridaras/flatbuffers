@@ -1,0 +1,35 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7a00c25..d8a4d04 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -454,6 +454,10 @@ if(FLATBUFFERS_BUILD_FLATLIB)
+   endif()
+ endif()
+ 
++if(FLATBUFFERS_HARDEN_LINUX_FLATC AND NOT FLATBUFFERS_BUILD_FLATC)
++  message(FATAL_ERROR "Hardening flatc requires FLATBUFFERS_BUILD_FLATC=ON")
++endif()
++
+ if(FLATBUFFERS_BUILD_FLATC)
+   add_executable(flatc ${FlatBuffers_Compiler_SRCS})
+   if(FLATBUFFERS_ENABLE_PCH)
+@@ -478,9 +482,16 @@ if(FLATBUFFERS_BUILD_FLATC)
+     if(NOT FLATBUFFERS_STATIC_FLATC OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+       message(FATAL_ERROR "Hardened flatc requires a static Linux build")
+     endif()
+-    target_compile_definitions(flatc PRIVATE _GLIBCXX_ASSERTIONS _FORTIFY_SOURCE=3)
+-    target_compile_options(flatc PRIVATE -fPIE -fstack-protector-strong)
+-    target_link_libraries(flatc PRIVATE -static-pie)
++    # Keep these definitions after any flags inherited from the toolchain.
++    target_compile_options(flatc PRIVATE
++      -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3
++      -U_GLIBCXX_ASSERTIONS -D_GLIBCXX_ASSERTIONS
++      -fPIE -fstack-protector-strong)
++    if(COMMAND target_link_options)
++      target_link_options(flatc PRIVATE -static-pie)
++    else()
++      target_link_libraries(flatc PRIVATE -static-pie)
++    endif()
+   elseif(FLATBUFFERS_STATIC_FLATC AND NOT MSVC)
+     target_link_libraries(flatc PRIVATE -static)
+   endif()
