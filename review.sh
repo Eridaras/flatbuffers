@@ -27,7 +27,7 @@ if [[ "$mode" == inherited ]]; then
 else
   generator='Unix Makefiles'
 fi
-cmake -G "$generator" "${opts[@]}" .
+cmake -G "$generator" "${opts[@]}" "$src"
 cmake --build . -j3 > "$out/build.log" 2>&1 || { tail -40 "$out/build.log"; exit 1; }
 ./flattests
 ./flatc --version
