@@ -1,3 +1,3 @@
 # Native Linux x86-64 validation
 
-This test branch applies a local correction to the published flatc change. Release and inherited jobs check the packaged compiler against 95 reference hashes from the original build in run 50829697250. The inherited job first reproduces the strict Fortify level 2 failure. The performance jobs compare the published version (base) with the correction (patched), two builds per variant in reverse order and 40 pairs per workload. See the results artifacts for actual ZIP sizes and measurements.
+The workflow checks out the exact PR 9638 head at 7d7bd818f303607beba5e9b4d790c762ae173794. GCC 13 and Clang 18 build in strict Release mode with Makefiles and with Ninja plus inherited Fortify 2 and disabled libstdc++ assertions. It checks effective settings for each flatc unit and verifies the executable and 95 generated outputs after packaging. The inherited jobs exercise the source guard with incompatible settings.

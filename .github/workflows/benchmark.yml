@@ -1,60 +1,37 @@
-name: Native Linux x86-64 flatc comparison
+name: Native Linux x86-64 validation of FlatBuffers PR 9638
 on:
   push:
     branches: [bench-flatc-linux]
 permissions:
   contents: read
 jobs:
-  benchmark:
+  validate:
     if: github.repository == 'Eridaras/flatbuffers'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        mode: [controls]
         compiler: [gcc, clang]
+        mode: [release, inherited]
         include:
-          - {compiler: gcc, cc: g++-13, label: gcc13}
-          - {compiler: clang, cc: clang++-18, label: clang18}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+          - {compiler: gcc, cc: g++-13}
+          - {compiler: clang, cc: clang++-18}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: google/flatbuffers
-          ref: 0eece1ac88cc05b524632552654a9c007227f90b
-          path: upstream
+          repository: Eridaras/flatbuffers
+          ref: 7d7bd818f303607beba5e9b4d790c762ae173794
+          path: proposed
           persist-credentials: false
-      - name: Check host and prepare pinned source
-        run: |
-          test "$(uname -m)" = x86_64
-          test "$RUNNER_ARCH" = X64
-          lscpu
-          test "$(git -C upstream rev-parse HEAD)" = 0eece1ac88cc05b524632552654a9c007227f90b
-          git -C upstream archive HEAD > src.tar
-          if ! command -v "${{ matrix.cc }}" || ! test -x /usr/bin/time; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends g++-13 clang-18 time
-          fi
-      - name: Check incompatible configurations and effective settings
-        if: matrix.mode == 'controls'
-        run: |
-          mkdir -p results
-          python3 controls.py "${{ matrix.cc }}" > results/controls.txt
-          cat results/controls.txt
-      - name: Validate the corrected release
-        if: matrix.mode == 'release' || matrix.mode == 'inherited'
+      - name: Build, test and check the packaged executable
         run: bash review.sh "${{ matrix.cc }}" "${{ matrix.mode }}"
-      - name: Compare published and corrected release builds
-        if: matrix.mode == 'performance'
-        run: |
-          JOBS=3 bash build.sh "${{ matrix.cc }}" 2
-          python3 bench.py "${{ matrix.cc }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: flatc-${{ matrix.label }}-${{ matrix.mode }}
+          name: "${{ matrix.compiler }}-${{ matrix.mode }}"
           path: results/
-          if-no-files-found: warn
+          if-no-files-found: error
